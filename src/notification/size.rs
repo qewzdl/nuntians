@@ -1,9 +1,56 @@
 use std::fmt;
 use std::sync::Arc;
 
+use crate::constraints::BoundsViolation;
 use crate::geometry::Size2D;
 
 use super::config::SizeSettings;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SizeDimension {
+    Width,
+    Height,
+}
+
+impl fmt::Display for SizeDimension {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SizeDimension::Width => f.write_str("width"),
+            SizeDimension::Height => f.write_str("height"),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SizeError {
+    InvalidSize {
+        dimension: SizeDimension,
+        bounds_violation: BoundsViolation,
+    },
+}
+
+impl fmt::Display for SizeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SizeError::InvalidSize {
+                dimension,
+                bounds_violation,
+            } => {
+                write!(f, "Invalid notification {dimension}: {bounds_violation}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SizeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            SizeError::InvalidSize {
+                bounds_violation, ..
+            } => Some(bounds_violation),
+        }
+    }
+}
 
 pub struct Size {
     width: u32,
@@ -29,7 +76,7 @@ impl fmt::Debug for Size {
 }
 
 impl Size {
-    pub fn new(size: Size2D, settings: Arc<SizeSettings>) -> Result<Self, String> {
+    pub fn new(size: Size2D, settings: Arc<SizeSettings>) -> Result<Self, SizeError> {
         let instance = Self {
             width: size.width,
             height: size.height,
@@ -41,7 +88,7 @@ impl Size {
         Ok(instance)
     }
 
-    pub fn set(&mut self, size: Size2D) -> Result<(), String> {
+    pub fn set(&mut self, size: Size2D) -> Result<(), SizeError> {
         self.validate_size(size)?;
 
         self.width = size.width;
@@ -64,20 +111,22 @@ impl Size {
 }
 
 impl Size {
-    pub fn validate_size(&self, size: Size2D) -> Result<(), String> {
-        let error_base = String::from("[Notification/Size] Invalid size value");
+    pub fn validate_size(&self, size: Size2D) -> Result<(), SizeError> {
+        self.settings
+            .width_bounds
+            .validate(size.width)
+            .map_err(|error| SizeError::InvalidSize {
+                dimension: SizeDimension::Width,
+                bounds_violation: error,
+            })?;
 
-        if !self.settings.width_bounds.contains(&size.width) {
-            let error = format!("{}: width", error_base);
-
-            return Err(error);
-        }
-
-        if !self.settings.height_bounds.contains(&size.height) {
-            let error = format!("{}: height", error_base);
-
-            return Err(error);
-        }
+        self.settings
+            .height_bounds
+            .validate(size.height)
+            .map_err(|error| SizeError::InvalidSize {
+                dimension: SizeDimension::Height,
+                bounds_violation: error,
+            })?;
 
         Ok(())
     }
@@ -85,10 +134,16 @@ impl Size {
 
 #[cfg(test)]
 mod test {
-    use std::sync::Arc;
+    use std::{error::Error, sync::Arc};
 
     use crate::{
-        config::SizeSettings, constraints::ValueBounds, geometry::Size2D, notification::Size,
+        config::SizeSettings,
+        constraints::{BoundsViolation, ValueBounds},
+        geometry::Size2D,
+        notification::{
+            Size,
+            size::{SizeDimension, SizeError},
+        },
     };
 
     fn create_test_config(
@@ -120,19 +175,78 @@ mod test {
     }
 
     #[test]
-    fn invalid_width_is_rejected() {
+    fn width_below_min_is_rejected() {
         let config = create_default_test_config();
 
-        assert!(Size::new(Size2D::new(0, 500), Arc::clone(&config)).is_err());
-        assert!(Size::new(Size2D::new(1500, 500), Arc::clone(&config)).is_err());
+        let min = config.width_bounds.min();
+        let value = 0;
+
+        assert_eq!(
+            Size::new(Size2D::new(value, 500), Arc::clone(&config)).unwrap_err(),
+            SizeError::InvalidSize {
+                dimension: SizeDimension::Width,
+                bounds_violation: BoundsViolation::BelowMin { value, min }
+            }
+        );
     }
 
     #[test]
-    fn invalid_height_is_rejected() {
+    fn width_above_max_is_rejected() {
         let config = create_default_test_config();
 
-        assert!(Size::new(Size2D::new(100, 0), Arc::clone(&config)).is_err());
-        assert!(Size::new(Size2D::new(100, 1500), Arc::clone(&config)).is_err());
+        let max = config.width_bounds.max();
+        let value = 1500;
+
+        assert_eq!(
+            Size::new(Size2D::new(value, 500), Arc::clone(&config)).unwrap_err(),
+            SizeError::InvalidSize {
+                dimension: SizeDimension::Width,
+                bounds_violation: BoundsViolation::AboveMax { value, max }
+            }
+        );
+    }
+
+    #[test]
+    fn height_below_min_is_rejected() {
+        let config = create_default_test_config();
+
+        let min = config.height_bounds.min();
+        let value = 0;
+
+        assert_eq!(
+            Size::new(Size2D::new(100, value), Arc::clone(&config)).unwrap_err(),
+            SizeError::InvalidSize {
+                dimension: SizeDimension::Height,
+                bounds_violation: BoundsViolation::BelowMin { value, min }
+            }
+        );
+    }
+
+    #[test]
+    fn height_above_max_is_rejected() {
+        let config = create_default_test_config();
+
+        let max = config.height_bounds.max();
+        let value = 1500;
+
+        assert_eq!(
+            Size::new(Size2D::new(100, value), Arc::clone(&config)).unwrap_err(),
+            SizeError::InvalidSize {
+                dimension: SizeDimension::Height,
+                bounds_violation: BoundsViolation::AboveMax { value, max }
+            }
+        );
+    }
+
+    #[test]
+    fn boundary_dimensions_are_accepted() {
+        let width_bounds = ValueBounds::new(50, 10, 100).unwrap();
+        let height_bounds = ValueBounds::new(25, 5, 50).unwrap();
+
+        let config = Arc::new(SizeSettings::new(width_bounds, height_bounds));
+
+        assert!(Size::new(Size2D::new(10, 5), Arc::clone(&config)).is_ok());
+        assert!(Size::new(Size2D::new(100, 50), Arc::clone(&config)).is_ok());
     }
 
     #[test]
@@ -153,8 +267,17 @@ mod test {
         let mut size = Size::new(Size2D::new(75, 500), Arc::clone(&config)).unwrap();
 
         assert!(size.set(Size2D::new(20, 900)).is_err());
+
+        assert_eq!(size.width(), 75);
+        assert_eq!(size.height(), 500);
+
         assert!(size.set(Size2D::new(900, 20)).is_err());
+
+        assert_eq!(size.width(), 75);
+        assert_eq!(size.height(), 500);
+
         assert!(size.set(Size2D::new(20, 20)).is_err());
+
         assert_eq!(size.width(), 75);
         assert_eq!(size.height(), 500);
     }
@@ -179,5 +302,88 @@ mod test {
 
         assert!(size.area() > u64::from(u32::MAX));
         assert_eq!(size.area(), 10_000_000_000);
+    }
+
+    #[test]
+    fn width_error_is_formatted_correctly() {
+        let min = 100;
+        let max = 500;
+
+        let mut value = 50;
+
+        let message1 = SizeError::InvalidSize {
+            dimension: SizeDimension::Width,
+            bounds_violation: BoundsViolation::BelowMin { value, min },
+        }
+        .to_string();
+
+        assert_eq!(
+            message1,
+            format!("Invalid notification width: Value ({value}) is below the minimum ({min})")
+        );
+
+        value = 600;
+
+        let message2 = SizeError::InvalidSize {
+            dimension: SizeDimension::Width,
+            bounds_violation: BoundsViolation::AboveMax { value, max },
+        }
+        .to_string();
+
+        assert_eq!(
+            message2,
+            format!("Invalid notification width: Value ({value}) is above the maximum ({max})")
+        );
+    }
+
+    #[test]
+    fn height_error_is_formatted_correctly() {
+        let min = 100;
+        let max = 500;
+
+        let mut value = 50;
+
+        let message1 = SizeError::InvalidSize {
+            dimension: SizeDimension::Height,
+            bounds_violation: BoundsViolation::BelowMin { value, min },
+        }
+        .to_string();
+
+        assert_eq!(
+            message1,
+            format!("Invalid notification height: Value ({value}) is below the minimum ({min})")
+        );
+
+        value = 600;
+
+        let message2 = SizeError::InvalidSize {
+            dimension: SizeDimension::Height,
+            bounds_violation: BoundsViolation::AboveMax { value, max },
+        }
+        .to_string();
+
+        assert_eq!(
+            message2,
+            format!("Invalid notification height: Value ({value}) is above the maximum ({max})")
+        );
+    }
+
+    #[test]
+    fn size_error_preserves_source() {
+        let min = 100;
+        let value = 50;
+
+        let error = SizeError::InvalidSize {
+            dimension: SizeDimension::Height,
+            bounds_violation: BoundsViolation::BelowMin { value, min },
+        };
+
+        let source = error.source().unwrap();
+        let bounds_violation_error = source.downcast_ref::<BoundsViolation>();
+
+        assert_eq!(
+            bounds_violation_error,
+            Some(&BoundsViolation::BelowMin { value, min })
+        );
     }
 }

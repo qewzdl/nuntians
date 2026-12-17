@@ -1,5 +1,22 @@
 use super::Notification;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum ManagerError {
+    NotificationNotFound { id: u64 },
+}
+
+impl std::fmt::Display for ManagerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ManagerError::NotificationNotFound { id } => {
+                write!(f, "Notification with ID {id} not found")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ManagerError {}
+
 #[derive(Debug, Default)]
 pub struct Manager {
     notification_list: Vec<Notification>,
@@ -18,38 +35,40 @@ impl Manager {
         notification_id
     }
 
-    pub fn remove(&mut self, notification_id: u64) -> Result<(), String> {
+    pub fn remove(&mut self, notification_id: u64) -> Result<(), ManagerError> {
         let previous_len = self.notification_list.len();
 
         self.notification_list
             .retain(|notification| notification.id() != notification_id);
 
         if previous_len == self.notification_list.len() {
-            return Err(format!(
-                "[Notification/Manager] Notification with ID {} not found",
-                notification_id
-            ));
+            return Err(ManagerError::NotificationNotFound {
+                id: notification_id,
+            });
         }
 
         Ok(())
     }
 
-    pub fn notification(&self, notification_id: u64) -> Result<&Notification, String> {
-        let result = self
-            .notification_list
+    pub fn notification(&self, notification_id: u64) -> Result<&Notification, ManagerError> {
+        self.notification_list
             .iter()
-            .find(|notification| notification.id() == notification_id);
-
-        result.ok_or_else(|| format!("Notification with ID {} not found", notification_id))
+            .find(|notification| notification.id() == notification_id)
+            .ok_or(ManagerError::NotificationNotFound {
+                id: notification_id,
+            })
     }
 
-    pub fn notification_mut(&mut self, notification_id: u64) -> Result<&mut Notification, String> {
-        let result = self
-            .notification_list
+    pub fn notification_mut(
+        &mut self,
+        notification_id: u64,
+    ) -> Result<&mut Notification, ManagerError> {
+        self.notification_list
             .iter_mut()
-            .find(|notification| notification.id() == notification_id);
-
-        result.ok_or_else(|| format!("Notification with ID {} not found", notification_id))
+            .find(|notification| notification.id() == notification_id)
+            .ok_or(ManagerError::NotificationNotFound {
+                id: notification_id,
+            })
     }
 
     pub fn display_notifications(&self) {
@@ -70,11 +89,13 @@ impl Manager {
 #[cfg(test)]
 mod test {
     use crate::config::Config;
+    use crate::notification::manager::ManagerError;
     use crate::notification::{Behavior, Content, Kind, Manager, Notification, Resources};
     use crate::{
         constraints::ValueBounds,
         notification::config::{BehaviorSettings, SizeSettings},
     };
+    use std::error::Error;
     use std::sync::Arc;
 
     fn create_default_test_config() -> Config {
@@ -229,8 +250,10 @@ mod test {
 
         assert!(manager.notification(n2_id).is_ok());
         assert!(manager.remove(n2_id).is_ok());
-        assert!(manager.notification(n2_id).is_err());
-
+        assert_eq!(
+            manager.notification(n2_id).unwrap_err(),
+            ManagerError::NotificationNotFound { id: n2_id }
+        );
         assert!(manager.notification(n1_id).is_ok());
         assert!(manager.notification(n3_id).is_ok());
     }
@@ -245,8 +268,14 @@ mod test {
         manager.add(notification);
         let unknown_id = 0;
 
-        assert!(manager.notification(unknown_id).is_err());
-        assert!(manager.notification_mut(unknown_id).is_err());
+        assert_eq!(
+            manager.notification(unknown_id).unwrap_err(),
+            ManagerError::NotificationNotFound { id: unknown_id }
+        );
+        assert_eq!(
+            manager.notification_mut(unknown_id).unwrap_err(),
+            ManagerError::NotificationNotFound { id: unknown_id }
+        );
     }
 
     #[test]
@@ -260,8 +289,32 @@ mod test {
         let unknown_id = 0;
         let length = manager.notification_list.len();
 
-        assert!(manager.remove(unknown_id).is_err());
+        assert_eq!(
+            manager.remove(unknown_id).unwrap_err(),
+            ManagerError::NotificationNotFound { id: unknown_id }
+        );
         assert_eq!(manager.notification_list.len(), length);
         assert!(manager.notification(n_id).is_ok());
+    }
+
+    #[test]
+    fn notification_not_found_error_is_formatted_correctly() {
+        let unknown_id = 0;
+
+        let message = ManagerError::NotificationNotFound { id: unknown_id }.to_string();
+
+        assert_eq!(
+            message,
+            format!("Notification with ID {unknown_id} not found")
+        );
+    }
+
+    #[test]
+    fn manager_error_has_no_source() {
+        let unknown_id = 0;
+
+        let error = ManagerError::NotificationNotFound { id: unknown_id };
+
+        assert!(error.source().is_none());
     }
 }

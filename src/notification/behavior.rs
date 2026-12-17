@@ -2,6 +2,30 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::config::BehaviorSettings;
+use crate::constraints::BoundsViolation;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BehaviorError {
+    InvalidDuration { bounds_violation: BoundsViolation },
+}
+
+impl fmt::Display for BehaviorError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BehaviorError::InvalidDuration { bounds_violation } => {
+                write!(f, "Invalid notification duration: {bounds_violation}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BehaviorError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            BehaviorError::InvalidDuration { bounds_violation } => Some(bounds_violation),
+        }
+    }
+}
 
 pub struct Behavior {
     duration: u32,
@@ -23,7 +47,7 @@ impl Behavior {
         duration: Option<u32>,
         dismissible: bool,
         settings: Arc<BehaviorSettings>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, BehaviorError> {
         let instance = Self {
             duration: duration.unwrap_or(settings.duration_bounds.default()),
             dismissible,
@@ -39,7 +63,7 @@ impl Behavior {
         self.duration
     }
 
-    pub fn set_duration(&mut self, duration: u32) -> Result<(), String> {
+    pub fn set_duration(&mut self, duration: u32) -> Result<(), BehaviorError> {
         self.validate_duration(duration)?;
 
         self.duration = duration;
@@ -57,20 +81,20 @@ impl Behavior {
 }
 
 impl Behavior {
-    fn validate_duration(&self, duration: u32) -> Result<(), String> {
-        if !self.settings.duration_bounds.contains(&duration) {
-            let error = String::from("[Notification/Behavior] Invalid duration value");
-
-            return Err(error);
-        }
-
-        Ok(())
+    fn validate_duration(&self, duration: u32) -> Result<(), BehaviorError> {
+        self.settings
+            .duration_bounds
+            .validate(duration)
+            .map_err(|error| BehaviorError::InvalidDuration {
+                bounds_violation: error,
+            })
     }
 }
 
 #[cfg(test)]
 mod test {
     use crate::{config::BehaviorSettings, constraints::ValueBounds};
+    use std::error::Error;
 
     use super::*;
 
@@ -88,14 +112,57 @@ mod test {
     }
 
     #[test]
-    fn invalid_duration_is_rejected() {
+    fn duration_below_min_is_rejected() {
+        let min = 10;
+        let duration = 5;
+
+        let config = create_test_config(ValueBounds::new(20, min, 30).unwrap());
+
+        let behavior = Behavior::new(Some(duration), true, Arc::clone(&config));
+        assert_eq!(
+            behavior.unwrap_err(),
+            BehaviorError::InvalidDuration {
+                bounds_violation: BoundsViolation::BelowMin {
+                    value: duration,
+                    min
+                }
+            }
+        );
+    }
+
+    #[test]
+    fn duration_above_max_is_rejected() {
+        let max = 30;
+        let duration = 40;
+
+        let config = create_test_config(ValueBounds::new(20, 10, max).unwrap());
+
+        let behavior = Behavior::new(Some(duration), true, Arc::clone(&config));
+        assert_eq!(
+            behavior.unwrap_err(),
+            BehaviorError::InvalidDuration {
+                bounds_violation: BoundsViolation::AboveMax {
+                    value: duration,
+                    max
+                }
+            }
+        );
+    }
+
+    #[test]
+    fn duration_at_min_is_accepted() {
         let config = create_test_config(ValueBounds::new(20, 10, 30).unwrap());
 
-        let behavior1 = Behavior::new(Some(40), true, Arc::clone(&config));
-        assert!(behavior1.is_err());
+        let behavior = Behavior::new(Some(10), true, Arc::clone(&config));
+        assert!(behavior.is_ok());
+    }
 
-        let behavior2 = Behavior::new(Some(5), true, Arc::clone(&config));
-        assert!(behavior2.is_err());
+    #[test]
+    fn duration_at_max_is_accepted() {
+        let config = create_test_config(ValueBounds::new(20, 10, 30).unwrap());
+
+        let behavior = Behavior::new(Some(30), true, Arc::clone(&config));
+        assert!(behavior.is_ok());
     }
 
     #[test]
@@ -170,5 +237,71 @@ mod test {
         let behavior = Behavior::new(Some(25), false, Arc::clone(&config)).unwrap();
 
         assert!(!behavior.is_dismissible());
+    }
+
+    #[test]
+    fn duration_below_min_error_is_formatted_correctly() {
+        let duration = 10;
+        let min = 15;
+
+        let message = BehaviorError::InvalidDuration {
+            bounds_violation: BoundsViolation::BelowMin {
+                value: duration,
+                min,
+            },
+        }
+        .to_string();
+
+        assert_eq!(
+            message,
+            format!(
+                "Invalid notification duration: Value ({duration}) is below the minimum ({min})"
+            )
+        );
+    }
+
+    #[test]
+    fn duration_above_max_error_is_formatted_correctly() {
+        let duration = 25;
+        let max = 20;
+
+        let message = BehaviorError::InvalidDuration {
+            bounds_violation: BoundsViolation::AboveMax {
+                value: duration,
+                max,
+            },
+        }
+        .to_string();
+
+        assert_eq!(
+            message,
+            format!(
+                "Invalid notification duration: Value ({duration}) is above the maximum ({max})"
+            )
+        );
+    }
+
+    #[test]
+    fn behavior_error_preserves_source() {
+        let max = 50;
+        let duration = 30;
+
+        let error = BehaviorError::InvalidDuration {
+            bounds_violation: BoundsViolation::AboveMax {
+                value: duration,
+                max,
+            },
+        };
+
+        let source = error.source().unwrap();
+        let bounds_violation_error = source.downcast_ref::<BoundsViolation>();
+
+        assert_eq!(
+            bounds_violation_error,
+            Some(&BoundsViolation::AboveMax {
+                value: duration,
+                max
+            })
+        );
     }
 }
