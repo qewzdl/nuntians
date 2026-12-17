@@ -8,7 +8,6 @@ mod resources;
 mod size;
 
 pub use behavior::Behavior;
-pub use config::Config;
 pub use content::Content;
 pub use kind::Kind;
 pub use manager::Manager;

@@ -1,3 +1,4 @@
+#[derive(Debug, PartialEq, Eq)]
 pub struct Resources {
     icon: Option<String>,
     sound: Option<String>,
@@ -8,20 +9,20 @@ impl Resources {
         Self { icon, sound }
     }
 
-    pub fn icon(&self) -> &Option<String> {
-        &self.icon
+    pub fn icon(&self) -> Option<&str> {
+        self.icon.as_deref()
     }
 
-    pub fn sound(&self) -> &Option<String> {
-        &self.sound
+    pub fn sound(&self) -> Option<&str> {
+        self.sound.as_deref()
     }
 
-    pub fn set_icon(&mut self, icon: &str) {
-        self.icon = Some(String::from(icon));
+    pub fn set_icon(&mut self, icon: impl Into<String>) {
+        self.icon = Some(icon.into());
     }
 
-    pub fn set_sound(&mut self, sound: &str) {
-        self.sound = Some(String::from(sound));
+    pub fn set_sound(&mut self, sound: impl Into<String>) {
+        self.sound = Some(sound.into());
     }
 
     pub fn clear_icon(&mut self) {
