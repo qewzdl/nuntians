@@ -1,6 +1,6 @@
 pub mod constraints;
 pub mod geometry;
-pub mod identity;
+mod identity;
 pub mod notification;
 
 use notification::config;
