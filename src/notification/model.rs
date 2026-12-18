@@ -4,7 +4,7 @@ use crate::geometry::Size2D;
 use crate::identity::IdGenerator;
 
 use super::config::Config;
-use super::{Behavior, Content, Kind, Resources, Size};
+use super::{Behavior, Content, Kind, Resources, Size, State};
 
 use super::SizeError;
 
@@ -47,10 +47,12 @@ pub struct Notification {
     pub size: Size,
     kind: Kind,
     source: Option<String>,
+    state: State,
     pub resources: Resources,
 }
 
 impl Notification {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         content: Content,
         behavior: Behavior,
@@ -81,6 +83,7 @@ impl Notification {
             kind,
             source,
             resources,
+            state: State::default(),
         };
 
         Ok(instance)
@@ -123,6 +126,10 @@ impl Notification {
 
     pub fn source(&self) -> Option<&str> {
         self.source.as_deref()
+    }
+
+    pub fn state(&self) -> State {
+        self.state
     }
 
     pub fn set_source(&mut self, source: impl Into<String>) {
@@ -175,6 +182,10 @@ mod test {
         .unwrap()
     }
 
+    fn create_default_test_notification() -> Notification {
+        create_test_notification(&create_default_test_config())
+    }
+
     #[test]
     fn notification_is_created_correctly() {
         let config = create_default_test_config();
@@ -191,14 +202,14 @@ mod test {
         assert_eq!(notification.size.height(), 180);
         assert_eq!(notification.kind(), &Kind::Success);
         assert!(notification.source().is_none());
+        assert_eq!(notification.state(), State::default());
         assert!(notification.resources.icon().is_none());
         assert!(notification.resources.sound().is_none());
     }
 
     #[test]
     fn default_size_is_used_when_none() {
-        let config = create_default_test_config();
-        let notification = create_test_notification(&config);
+        let notification = create_default_test_notification();
 
         assert_eq!(notification.size.width(), 480);
         assert_eq!(notification.size.height(), 180);
@@ -206,9 +217,8 @@ mod test {
 
     #[test]
     fn notifications_have_unique_ids() {
-        let config = create_default_test_config();
-        let notification1 = create_test_notification(&config);
-        let notification2 = create_test_notification(&config);
+        let notification1 = create_default_test_notification();
+        let notification2 = create_default_test_notification();
 
         assert_ne!(notification1.id(), notification2.id());
     }
@@ -257,8 +267,7 @@ mod test {
 
     #[test]
     fn kind_can_be_updated() {
-        let config = create_default_test_config();
-        let mut notification = create_test_notification(&config);
+        let mut notification = create_default_test_notification();
 
         assert_ne!(notification.kind(), &Kind::Error);
         notification.set_kind(Kind::Error);
@@ -304,8 +313,7 @@ mod test {
 
     #[test]
     fn notification_id_preserved_after_updates() {
-        let config = create_default_test_config();
-        let mut notification = create_test_notification(&config);
+        let mut notification = create_default_test_notification();
 
         let notification_id = notification.id();
 
@@ -320,10 +328,9 @@ mod test {
     }
 
     #[test]
-    fn notifications_have_independent_state() {
-        let config = create_default_test_config();
-        let mut notification1 = create_test_notification(&config);
-        let notification2 = create_test_notification(&config);
+    fn notifications_have_independent_properties() {
+        let mut notification1 = create_default_test_notification();
+        let notification2 = create_default_test_notification();
 
         let n2_duration = notification2.behavior.duration();
         let n2_width = notification2.size.width();
@@ -353,8 +360,7 @@ mod test {
 
     #[test]
     fn clearing_absent_source_is_safe() {
-        let config = create_default_test_config();
-        let mut notification = create_test_notification(&config);
+        let mut notification = create_default_test_notification();
 
         assert_eq!(notification.source(), None);
         notification.clear_source();
@@ -445,5 +451,10 @@ mod test {
                 bounds_violation: BoundsViolation::BelowMin { value, min },
             })
         );
+    }
+
+    #[test]
+    fn notification_initial_state_is_pending() {
+        assert!(create_default_test_notification().state().is_pending());
     }
 }

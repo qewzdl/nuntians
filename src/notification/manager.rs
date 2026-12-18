@@ -2,7 +2,7 @@ use super::Store;
 
 #[derive(Debug, Default)]
 pub struct Manager {
-    notification_list: Store,
+    store: Store,
 }
 
 impl Manager {

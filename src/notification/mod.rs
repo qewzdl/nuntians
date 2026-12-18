@@ -6,6 +6,7 @@ mod manager;
 mod model;
 mod resources;
 mod size;
+mod state;
 mod store;
 
 pub use behavior::Behavior;
@@ -19,5 +20,6 @@ pub use resources::Resources;
 pub use size::Size;
 pub use size::SizeDimension;
 pub use size::SizeError;
+pub use state::State;
 pub use store::Store;
 pub use store::StoreError;
