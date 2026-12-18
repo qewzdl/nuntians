@@ -1,10 +1,7 @@
-mod constraints;
-mod geometry;
-mod identity;
-mod notification;
-
-use notification::config;
+use nuntians::notification;
 
 fn main() -> Result<(), String> {
+    let manager = notification::Manager::new();
+
     Ok(())
 }

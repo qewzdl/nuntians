@@ -8,9 +8,14 @@ mod resources;
 mod size;
 
 pub use behavior::Behavior;
+pub use behavior::BehaviorError;
 pub use content::Content;
 pub use kind::Kind;
 pub use manager::Manager;
+pub use manager::ManagerError;
 pub use model::Notification;
+pub use model::NotificationError;
 pub use resources::Resources;
 pub use size::Size;
+pub use size::SizeDimension;
+pub use size::SizeError;

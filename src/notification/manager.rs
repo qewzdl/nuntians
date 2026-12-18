@@ -92,8 +92,8 @@ mod test {
     use crate::notification::manager::ManagerError;
     use crate::notification::{Behavior, Content, Kind, Manager, Notification, Resources};
     use crate::{
+        config::{BehaviorSettings, SizeSettings},
         constraints::ValueBounds,
-        notification::config::{BehaviorSettings, SizeSettings},
     };
     use std::error::Error;
     use std::sync::Arc;

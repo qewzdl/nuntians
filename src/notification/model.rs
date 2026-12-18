@@ -6,7 +6,7 @@ use crate::identity::IdGenerator;
 use super::config::Config;
 use super::{Behavior, Content, Kind, Resources, Size};
 
-use super::size::SizeError;
+use super::SizeError;
 
 static NOTIFICATION_IDS: IdGenerator = IdGenerator::new();
 
